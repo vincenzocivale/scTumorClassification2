@@ -1,0 +1,1 @@
+GENE_CSV_PATH = "model/scFoundation/OS_scRNA_gene_index.19264.tsv"
