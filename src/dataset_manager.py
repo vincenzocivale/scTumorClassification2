@@ -10,6 +10,8 @@ import pandas as pd
 from pathlib import Path
 from typing import Optional, Dict, List, Any, Union
 import scanpy as sc
+import anndata as ad
+from anndata import AnnData
 from scipy.sparse import issparse
 import scipy.sparse
 import warnings
@@ -54,210 +56,140 @@ class EmbeddingDatasetManager:
         self.embedder.load_model('cell')
         self.gene_list = self.embedder.load_gene_list(gene_list_path)
     
-    def load_data(
-        self,
-        data_path: Union[str, Path, sc.AnnData],
-        cell_id_column: Optional[str] = None,
-        annotation_column: Optional[str] = None
-    ) -> Dict[str, Any]:
+    def load_data(self, data_path: Union[str, AnnData]) -> Dict:
         """
-        Load and prepare data for embedding generation.
-        
-        Args:
-            data_path: Path to input data (h5ad, csv, npz, npy) or AnnData object
-            cell_id_column: Column name for cell IDs (for CSV)
-            annotation_column: Column name for cell annotations
-            
-        Returns:
-            Dictionary containing expression data and metadata
+        Load data without converting entire sparse matrix to dense.
+        Returns data structure for lazy processing.
         """
-        # Handle AnnData object directly
-        if isinstance(data_path, sc.AnnData):
+        if isinstance(data_path, AnnData):
             adata = data_path
-            
-            # Extract expression data
-            if adata.raw is not None:
-                X = adata.raw.X
-                if hasattr(adata.raw, 'var') and 'feature_name' in adata.raw.var.columns:
-                    gene_names = adata.raw.var['feature_name'].tolist()
-                else:
-                    gene_names = adata.raw.var_names.tolist()
-            else:
-                X = adata.X
-                gene_names = adata.var_names.tolist()
-            
-            # Convert to dense/array format handling backed mode
-            print(f"[LOAD] X type: {type(X)}")
-            if hasattr(X, 'toarray'):  # Sparse matrix or backed dataset
-                print(f"[LOAD] Converting sparse/backed matrix to dense...")
-                X = X.toarray()
-            elif not isinstance(X, np.ndarray):
-                # For other backed datasets, convert to array
-                print(f"[LOAD] Converting backed dataset to array...")
-                X = np.array(X)
-            
-            # Ensure float32 type
-            X = X.astype(np.float32)
-            
-            # Create expression DataFrame
-            expression_df = pd.DataFrame(X, index=adata.obs_names, columns=gene_names)
-            
-            # Extract metadata
-            cell_ids = adata.obs_names.tolist()
-            annotations = None
-            if annotation_column and annotation_column in adata.obs.columns:
-                annotations = adata.obs[annotation_column].tolist()
-                
+            print(f"[LOAD] Processing AnnData object with {adata.shape[0]} cells...")
         else:
-            # Handle file path
-            data_path = Path(data_path)
-            
-            if data_path.suffix == '.h5ad':
-                # Load AnnData
-                adata = sc.read_h5ad(data_path)
-                
-                # Extract expression data
-                if adata.raw is not None:
-                    X = adata.raw.X
-                    if hasattr(adata.raw, 'var') and 'feature_name' in adata.raw.var.columns:
-                        gene_names = adata.raw.var['feature_name'].tolist()
-                    else:
-                        gene_names = adata.raw.var_names.tolist()
-                else:
-                    X = adata.X
-                    gene_names = adata.var_names.tolist()
-                
-                # Convert to dense/array format handling backed mode
-                print(f"[LOAD] X type: {type(X)}")
-                if hasattr(X, 'toarray'):  # Sparse matrix or backed dataset
-                    print(f"[LOAD] Converting sparse/backed matrix to dense...")
-                    X = X.toarray()
-                elif not isinstance(X, np.ndarray):
-                    # For other backed datasets, convert to array
-                    print(f"[LOAD] Converting backed dataset to array...")
-                    X = np.array(X)
-                
-                # Ensure float32 type
-                X = X.astype(np.float32)
-                
-                # Create expression DataFrame
-                expression_df = pd.DataFrame(X, index=adata.obs_names, columns=gene_names)
-                
-                # Extract metadata
-                cell_ids = adata.obs_names.tolist()
-                annotations = None
-                if annotation_column and annotation_column in adata.obs.columns:
-                    annotations = adata.obs[annotation_column].tolist()
-                    
-            elif data_path.suffix == '.csv':
-                # Load CSV
-                expression_df = pd.read_csv(data_path, index_col=cell_id_column or 0)
-                cell_ids = expression_df.index.tolist()
-                
-                # Extract annotations if specified
-                annotations = None
-                if annotation_column and annotation_column in expression_df.columns:
-                    annotations = expression_df[annotation_column].tolist()
-                    expression_df = expression_df.drop(columns=[annotation_column])
-                    
-            elif data_path.suffix == '.npz':
-                # Load sparse matrix
-                sparse_data = scipy.sparse.load_npz(data_path)
-                expression_df = pd.DataFrame(sparse_data.toarray())
-                cell_ids = [f"cell_{i}" for i in range(expression_df.shape[0])]
-                annotations = None
-                
-            elif data_path.suffix == '.npy':
-                # Load numpy array
-                data_array = np.load(data_path)
-                expression_df = pd.DataFrame(data_array)
-                cell_ids = [f"cell_{i}" for i in range(expression_df.shape[0])]
-                annotations = None
-                
-            else:
-                raise ValueError(f"Unsupported file format: {data_path.suffix}")
+            print(f"[LOAD] Loading data from {data_path}...")
+            adata = ad.read_h5ad(data_path, backed='r')
         
-        return {
-            'expression_df': expression_df,
-            'cell_ids': cell_ids,
-            'annotations': annotations,
-            'n_cells': len(cell_ids),
-            'n_genes': expression_df.shape[1]
-        }
-    
-    def process_data(
-        self,
-        data_dict: Dict[str, Any],
-        input_type: str = 'singlecell',
-        pre_normalized: str = 'F',
-        target_resolution: str = 't5',
-        batch_size: int = 1000
-    ) -> Dict[str, Any]:
+        # Check if raw data exists
+        if adata.raw is not None:
+            print(f"[LOAD] Using raw data: {adata.raw.shape}")
+            gene_names = adata.raw.var['feature_name'].tolist() if 'feature_name' in adata.raw.var.columns else adata.raw.var_names.tolist()
+            return {
+                'adata': adata,
+                'use_raw': True,
+                'n_cells': adata.shape[0],
+                'n_genes': adata.raw.shape[1],
+                'gene_names': gene_names,
+                'cell_ids': adata.obs.index.tolist(),
+                'annotations': adata.obs.get('ann_finest_level', ['Unknown'] * adata.shape[0]).tolist()
+            }
+        else:
+            print(f"[LOAD] Using main data: {adata.shape}")
+            gene_names = adata.var_names.tolist()
+            return {
+                'adata': adata,
+                'use_raw': False,
+                'n_cells': adata.shape[0],
+                'n_genes': adata.shape[1],
+                'gene_names': gene_names,
+                'cell_ids': adata.obs.index.tolist(),
+                'annotations': adata.obs.get('ann_finest_level', ['Unknown'] * adata.shape[0]).tolist()
+            }
+        
+    def process_data(self, data_dict: Dict, input_type: str = 'singlecell', 
+                pre_normalized: str = 'F', target_resolution: str = 't5',
+                batch_size: int = 1000) -> Dict:
         """
-        Process data and generate embeddings.
-        
-        Args:
-            data_dict: Data dictionary from load_data()
-            input_type: 'singlecell' or 'bulk'
-            pre_normalized: Normalization status ('F', 'T', 'A')
-            target_resolution: Target resolution string
-            batch_size: Batch size for processing
-            
-        Returns:
-            Dictionary containing embeddings and metadata
+        Process data in batches to avoid memory issues.
         """
-        expression_df = data_dict['expression_df']
-        cell_ids = data_dict['cell_ids']
-        annotations = data_dict['annotations']
+        adata = data_dict['adata']
+        use_raw = data_dict['use_raw']
+        n_cells = data_dict['n_cells']
+        gene_names = data_dict['gene_names']
         
-        # Align genes to scFoundation gene list
-        aligned_df = self.embedder.align_genes(expression_df)
+        print(f"[PROCESS] Processing {n_cells} cells in batches of {batch_size}...")
         
-        # Preprocess for scFoundation
-        processed_data = self.embedder.preprocess_expression(
-            aligned_df.values,
-            input_type=input_type,
-            pre_normalized=pre_normalized,
-            target_resolution=target_resolution
-        )
+        # Initialize global progress bar
+        total_cells = n_cells
+        pbar = tqdm(total=total_cells, desc="Generating embeddings", unit="cells")
         
-        # Generate embeddings in batches with global progress bar
         all_embeddings = []
-        n_batches = (len(cell_ids) + batch_size - 1) // batch_size
+        all_cell_ids = []
+        all_annotations = []
         
-        print(f"Processing {len(cell_ids)} cells...")
+        # Process in batches
+        n_batches = (n_cells + batch_size - 1) // batch_size
         
-        # Create global progress bar
-        with tqdm(total=len(cell_ids), desc="Generating embeddings", unit="cells") as pbar:
-            # Store reference to progress bar in embedder
-            self.embedder._global_pbar = pbar
+        for batch_idx in range(n_batches):
+            start_idx = batch_idx * batch_size
+            end_idx = min((batch_idx + 1) * batch_size, n_cells)
+            current_batch_size = end_idx - start_idx
             
-            for i in range(n_batches):
-                start_idx = i * batch_size
-                end_idx = min(start_idx + batch_size, len(cell_ids))
-                
-                batch_data = processed_data[start_idx:end_idx]
-                batch_embeddings = self.embedder.generate_cell_embeddings(
-                    batch_data, 
-                    pool_type='all',
-                    global_progress=True,
-                    total_cells=len(cell_ids),
-                    start_cell=start_idx
-                )
-                all_embeddings.append(batch_embeddings)
+            # Load only this batch into memory
+            try:
+                batch_data = adata[start_idx:end_idx].to_memory()
+            except Exception as e:
+                print(f"[ERROR] Failed to load batch {batch_idx}: {e}")
+                # Skip this batch and continue
+                pbar.update(current_batch_size)
+                continue
             
-            # Clean up progress bar reference
-            if hasattr(self.embedder, '_global_pbar'):
-                delattr(self.embedder, '_global_pbar')
+            # Extract expression data for this batch only
+            if use_raw and batch_data.raw is not None:
+                X_batch = batch_data.raw.X
+                batch_gene_names = batch_data.raw.var['feature_name'].tolist() if 'feature_name' in batch_data.raw.var.columns else batch_data.raw.var_names.tolist()
+            else:
+                X_batch = batch_data.X
+                batch_gene_names = batch_data.var_names.tolist()
+            
+            # Convert only this batch to dense (much smaller memory footprint)
+            if hasattr(X_batch, 'toarray'):
+                X_batch = X_batch.toarray().astype(np.float32)
+            else:
+                X_batch = np.array(X_batch, dtype=np.float32)
+            
+            # Create DataFrame for gene alignment
+            expression_df = pd.DataFrame(X_batch, columns=batch_gene_names)
+            
+            # Align genes and generate embeddings for this batch
+            aligned_df = self.embedder.align_genes(expression_df)
+            X_aligned = aligned_df.values
+            
+            # Preprocess and generate embeddings
+            processed_data = self.embedder.preprocess_expression(
+                X_aligned, 
+                input_type=input_type,
+                pre_normalized=pre_normalized,
+                target_resolution=target_resolution
+            )
+            
+            batch_embeddings = self.embedder.generate_embeddings(
+                processed_data,
+                pbar=None,  # Don't pass pbar to avoid double updates
+                start_offset=len(all_cell_ids)
+            )
+            
+            # Store results
+            all_embeddings.append(batch_embeddings)
+            all_cell_ids.extend(batch_data.obs.index.tolist())
+            all_annotations.extend(batch_data.obs.get('ann_finest_level', ['Unknown'] * len(batch_data)).tolist())
+            
+            # Update progress for this batch
+            pbar.update(current_batch_size)
+            
+            # Clear memory
+            del batch_data, X_batch, expression_df, aligned_df, processed_data, batch_embeddings
         
-        embeddings = np.vstack(all_embeddings)
+        pbar.close()
+        
+        # Concatenate all embeddings
+        print(f"[PROCESS] Concatenating embeddings from {len(all_embeddings)} batches...")
+        final_embeddings = np.concatenate(all_embeddings, axis=0)
+        
+        print(f"[PROCESS] Final embeddings shape: {final_embeddings.shape}")
         
         return {
-            'embeddings': embeddings,
-            'cell_ids': cell_ids,
-            'annotations': annotations,
-            'embedding_dim': embeddings.shape[1],
-            'n_cells': len(cell_ids)
+            'embeddings': final_embeddings,
+            'cell_ids': all_cell_ids,
+            'annotations': all_annotations
         }
     
     def save_dataset(
@@ -363,11 +295,14 @@ class EmbeddingDatasetManager:
             Dictionary of saved file paths
         """
         # Load data
-        data_dict = self.load_data(
-            data_path, 
-            cell_id_column=cell_id_column,
-            annotation_column=annotation_column
-        )
+        data_dict = self.load_data(data_path)
+        
+        # Update annotations if specified
+        if annotation_column and annotation_column != 'ann_finest_level':
+            adata = data_dict['adata']
+            if annotation_column in adata.obs.columns:
+                data_dict['annotations'] = adata.obs[annotation_column].tolist()
+                print(f"[LOAD] Updated annotations to use column: {annotation_column}")
         
         # Process and generate embeddings
         result_dict = self.process_data(

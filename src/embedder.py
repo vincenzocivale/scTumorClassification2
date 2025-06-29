@@ -388,3 +388,72 @@ class SCFoundationEmbedder:
                 embeddings = np.vstack(embeddings)
         
         return embeddings
+    
+    def generate_embeddings(
+        self,
+        processed_data: torch.Tensor,
+        pbar=None,
+        start_offset: int = 0
+    ) -> np.ndarray:
+        """
+        Generate embeddings with optional progress bar support.
+        This is a wrapper method that provides compatibility with dataset_manager.
+        
+        Args:
+            processed_data: Preprocessed expression tensor
+            pbar: Optional progress bar to update
+            start_offset: Starting position for progress bar (unused but kept for compatibility)
+            
+        Returns:
+            Cell embeddings array
+        """
+        if self.model is None:
+            raise ValueError("Model not loaded. Call load_model() first.")
+        
+        embeddings = []
+        
+        with torch.no_grad():
+            for i in range(processed_data.shape[0]):
+                # Update progress bar if provided
+                if pbar is not None:
+                    pbar.update(1)
+                
+                sample = processed_data[i:i+1]
+                
+                # Create gene IDs and value labels
+                data_gene_ids = torch.arange(19266, device=sample.device).repeat(sample.shape[0], 1)
+                value_labels = sample > 0
+                
+                # Gather data
+                x, x_padding = gatherData(sample, value_labels, self.config['pad_token_id'])
+                position_gene_ids, _ = gatherData(data_gene_ids, value_labels, self.config['pad_token_id'])
+                
+                # Check sequence length for pooling
+                seq_len = x.shape[1]
+                if seq_len < 3:
+                    # Fallback for short sequences
+                    emb_dim = self.config.get('encoder', {}).get('hidden_dim', 768)
+                    zero_emb = np.zeros((1, 4 * emb_dim))  # Using 'all' pooling format
+                    embeddings.append(zero_emb)
+                    continue
+                
+                # Forward pass
+                x = self.model.token_emb(torch.unsqueeze(x, 2).float(), output_weight=0)
+                position_emb = self.model.pos_emb(position_gene_ids)
+                x += position_emb
+                gene_emb = self.model.encoder(x, x_padding)
+                
+                # Apply 'all' pooling (consistent with generate_cell_embeddings)
+                emb1 = gene_emb[:, -1, :]  # Last token
+                emb2 = gene_emb[:, -2, :]  # Second to last token
+                if seq_len > 2:
+                    emb3, _ = torch.max(gene_emb[:, :-2, :], dim=1)  # Max pool
+                    emb4 = torch.mean(gene_emb[:, :-2, :], dim=1)  # Mean pool
+                else:
+                    emb3 = emb1
+                    emb4 = emb1
+                final_emb = torch.cat([emb1, emb2, emb3, emb4], dim=1)
+                
+                embeddings.append(final_emb.cpu().numpy())
+        
+        return np.vstack(embeddings)
