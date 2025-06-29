@@ -2,8 +2,16 @@
 # Import essential libraries
 import scanpy as sc
 
+from src.telegram import TelegramNotifier
+
+# Notify completion via Telegram
+bot_token = "8145248176:AAHjCprIvnz7AB4-oS8ycvdNlRBw519z-rg"
+chat_id = "564539816"  
+
+notifier = TelegramNotifier(bot_token, chat_id)
+
 # %%
-adata = sc.read_h5ad('datasets/lung_cell_atlas.h5ad')
+adata = sc.read_h5ad('/data2/home/vcivale/scTumorClassification/datasets/lung_cell_atlas.h5ad')
 
 if adata.raw is not None:
     print(f"Raw data shape: {adata.raw.shape}")
@@ -15,10 +23,12 @@ if adata.raw is not None:
 # Generate embeddings for the full dataset using scFoundation
 from src.dataset_manager import EmbeddingDatasetManager
 
+notifier.send_message("Anndata Lung loaded successfully, starting embedding generation...")
+
 # Configuration
-model_path = "model/scFoundation/models1.ckpt"
-gene_list_path = "model/scFoundation/OS_scRNA_gene_index.19264.tsv"
-output_dir = "datasets/interim/lung"
+model_path = "/data2/home/vcivale/scTumorClassification/model/scFoundation/models1.ckpt"
+gene_list_path = "/data2/home/vcivale/scTumorClassification/model/scFoundation/OS_scRNA_gene_index.19264.tsv"
+output_dir = "/data2/home/vcivale/scTumorClassification/datasets/interim/lung"
 
 # Initialize dataset manager
 manager = EmbeddingDatasetManager(
@@ -27,6 +37,7 @@ manager = EmbeddingDatasetManager(
     output_dir=output_dir,
     device='cuda'
 )
+
 
 # Process and save embeddings directly from h5ad file
 saved_paths = manager.process_and_save(
@@ -40,8 +51,7 @@ saved_paths = manager.process_and_save(
     save_formats=['hf']
 )
 
-print("\nEmbedding generation complete!")
-for format_name, path in saved_paths.items():
-    print(f"{format_name}: {path}")
+# Quando vuoi inviare un messaggio
+notifier.send_message("Embedding of lung dataset completed successfully!")
 
 

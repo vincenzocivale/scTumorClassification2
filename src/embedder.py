@@ -109,6 +109,9 @@ class SCFoundationEmbedder:
             
         Returns:
             Aligned DataFrame with 19264 genes
+            
+        Raises:
+            ValueError: If no genes from the TSV are found in the AnnData
         """
         if self.gene_list is None:
             raise ValueError("Gene list not loaded. Call load_gene_list() first.")
@@ -121,6 +124,22 @@ class SCFoundationEmbedder:
         
         print(f"  Found {len(overlapping_genes)} overlapping genes")
         print(f"  Adding {len(missing_genes)} missing genes (zero-filled)")
+        
+        # Check if we have any overlapping genes
+        if len(overlapping_genes) == 0:
+            available_genes = list(expression_df.columns)[:10]  # Show first 10 for debugging
+            raise ValueError(
+                f"No genes from the scFoundation gene list were found in the AnnData! "
+                f"Please check gene nomenclature. "
+                f"First few genes in data: {available_genes}... "
+                f"First few genes in scFoundation list: {self.gene_list[:10]}..."
+            )
+        
+        # Warn if very few genes overlap
+        overlap_ratio = len(overlapping_genes) / len(self.gene_list)
+        if overlap_ratio < 0.1:  # Less than 10% overlap
+            print(f"  WARNING: Only {overlap_ratio:.1%} of scFoundation genes found in data!")
+            print(f"  This may indicate gene nomenclature issues.")
         
         if missing_genes:
             zero_df = pd.DataFrame(

@@ -71,7 +71,24 @@ class EmbeddingDatasetManager:
         # Check if raw data exists
         if adata.raw is not None:
             print(f"[LOAD] Using raw data: {adata.raw.shape}")
-            gene_names = adata.raw.var['feature_name'].tolist() if 'feature_name' in adata.raw.var.columns else adata.raw.var_names.tolist()
+            
+            # Check for gene names in different columns with priority order
+            if 'Gene' in adata.raw.var.columns:
+                gene_names = adata.raw.var['Gene'].tolist()
+                print(f"[LOAD] Using gene names from 'Gene' column")
+            elif 'feature_name' in adata.raw.var.columns:
+                gene_names = adata.raw.var['feature_name'].tolist()
+                print(f"[LOAD] Using gene names from 'feature_name' column")
+            else:
+                gene_names = adata.raw.var_names.tolist()
+                print(f"[LOAD] Using gene names from var_names")
+            
+            # Handle annotations properly
+            if 'ann_finest_level' in adata.obs.columns:
+                annotations = adata.obs['ann_finest_level'].tolist()
+            else:
+                annotations = ['Unknown'] * adata.shape[0]
+            
             return {
                 'adata': adata,
                 'use_raw': True,
@@ -79,11 +96,28 @@ class EmbeddingDatasetManager:
                 'n_genes': adata.raw.shape[1],
                 'gene_names': gene_names,
                 'cell_ids': adata.obs.index.tolist(),
-                'annotations': adata.obs.get('ann_finest_level', ['Unknown'] * adata.shape[0]).tolist()
+                'annotations': annotations
             }
         else:
             print(f"[LOAD] Using main data: {adata.shape}")
-            gene_names = adata.var_names.tolist()
+            
+            # Check for gene names in different columns with priority order
+            if 'Gene' in adata.var.columns:
+                gene_names = adata.var['Gene'].tolist()
+                print(f"[LOAD] Using gene names from 'Gene' column")
+            elif 'feature_name' in adata.var.columns:
+                gene_names = adata.var['feature_name'].tolist()
+                print(f"[LOAD] Using gene names from 'feature_name' column")
+            else:
+                gene_names = adata.var_names.tolist()
+                print(f"[LOAD] Using gene names from var_names")
+            
+            # Handle annotations properly
+            if 'ann_finest_level' in adata.obs.columns:
+                annotations = adata.obs['ann_finest_level'].tolist()
+            else:
+                annotations = ['Unknown'] * adata.shape[0]
+            
             return {
                 'adata': adata,
                 'use_raw': False,
@@ -91,7 +125,7 @@ class EmbeddingDatasetManager:
                 'n_genes': adata.shape[1],
                 'gene_names': gene_names,
                 'cell_ids': adata.obs.index.tolist(),
-                'annotations': adata.obs.get('ann_finest_level', ['Unknown'] * adata.shape[0]).tolist()
+                'annotations': annotations
             }
         
     def process_data(self, data_dict: Dict, input_type: str = 'singlecell', 
@@ -135,10 +169,22 @@ class EmbeddingDatasetManager:
             # Extract expression data for this batch only
             if use_raw and batch_data.raw is not None:
                 X_batch = batch_data.raw.X
-                batch_gene_names = batch_data.raw.var['feature_name'].tolist() if 'feature_name' in batch_data.raw.var.columns else batch_data.raw.var_names.tolist()
+                # Check for gene names in different columns with priority order
+                if 'Gene' in batch_data.raw.var.columns:
+                    batch_gene_names = batch_data.raw.var['Gene'].tolist()
+                elif 'feature_name' in batch_data.raw.var.columns:
+                    batch_gene_names = batch_data.raw.var['feature_name'].tolist()
+                else:
+                    batch_gene_names = batch_data.raw.var_names.tolist()
             else:
                 X_batch = batch_data.X
-                batch_gene_names = batch_data.var_names.tolist()
+                # Check for gene names in different columns with priority order
+                if 'Gene' in batch_data.var.columns:
+                    batch_gene_names = batch_data.var['Gene'].tolist()
+                elif 'feature_name' in batch_data.var.columns:
+                    batch_gene_names = batch_data.var['feature_name'].tolist()
+                else:
+                    batch_gene_names = batch_data.var_names.tolist()
             
             # Convert only this batch to dense (much smaller memory footprint)
             if hasattr(X_batch, 'toarray'):
@@ -170,7 +216,13 @@ class EmbeddingDatasetManager:
             # Store results
             all_embeddings.append(batch_embeddings)
             all_cell_ids.extend(batch_data.obs.index.tolist())
-            all_annotations.extend(batch_data.obs.get('ann_finest_level', ['Unknown'] * len(batch_data)).tolist())
+            
+            # Handle annotations properly
+            if 'ann_finest_level' in batch_data.obs.columns:
+                batch_annotations = batch_data.obs['ann_finest_level'].tolist()
+            else:
+                batch_annotations = ['Unknown'] * len(batch_data)
+            all_annotations.extend(batch_annotations)
             
             # Update progress for this batch
             pbar.update(current_batch_size)
