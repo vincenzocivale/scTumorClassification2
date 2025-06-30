@@ -27,3 +27,7 @@ tables>=3.6.0
 
 # Utilities
 scikit-learn>=1.0.0
+psutil>=5.8.0
+
+# HuggingFace datasets (optional)
+datasets>=2.0.0
