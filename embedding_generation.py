@@ -35,7 +35,7 @@ print("Loading lung cell atlas dataset...")
 print_memory_usage()
 
 start_time = time.time()
-adata = sc.read_h5ad(LUNG_DATASET_PATH)
+adata = sc.read_h5ad(NERVOUS_DATASET_PATH)
 load_time = time.time() - start_time
 
 print(f"Loaded dataset with {adata.shape[0]:,} cells and {adata.shape[1]:,} genes")
@@ -53,7 +53,7 @@ from src.optimized_dataset_manager_fixed import OptimizedEmbeddingDatasetManager
 notifier.send_message(f"Lung dataset loaded ({adata.shape[0]:,} cells). Starting optimized embedding generation...")
 
 # Configuration
-output_dir = f"{OUTPUT_BASE_DIR}/lung"
+output_dir = f"{OUTPUT_BASE_DIR}/nervous_system"
 
 print(f"Initializing optimized embedding generation...")
 print(f"  Model: {MODEL_PATH}")
@@ -79,7 +79,7 @@ embedding_start_time = time.time()
 
 saved_paths = manager.process_and_save_optimized(
     data_path=adata,
-    dataset_name="lung_embeddings",
+    dataset_name="nervous_system_embeddings",
     annotation_column=ANNOTATION_COLUMN,
     input_type=INPUT_TYPE,
     pre_normalized=PRE_NORMALIZED,

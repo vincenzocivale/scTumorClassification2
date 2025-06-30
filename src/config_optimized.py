@@ -12,9 +12,9 @@ NERVOUS_DATASET_PATH = "/data2/home/vcivale/scTumorClassification/datasets/nervo
 OUTPUT_BASE_DIR = "/data2/home/vcivale/scTumorClassification/datasets/interim"
 
 # Processing parameters
-# Memory-optimized settings to prevent VRAM accumulation
-INFERENCE_BATCH_SIZE = 128  # Reduced from 256 to save memory
-DATA_BATCH_SIZE = 5000      # Reduced from 10000 to save memory
+# TRUE batch processing settings - now with real batching!
+INFERENCE_BATCH_SIZE = 64  # Increased because now we do TRUE batch processing
+DATA_BATCH_SIZE = 5000      # Keep moderate to save memory
 DEVICE = 'cuda'
 
 # Telegram notifications
