@@ -1,2 +1,4 @@
 datasets/
 nohup.out
+*.ckpt
+*.h5ad
